@@ -152,6 +152,95 @@ pub fn tool_env(dir: &Path) -> Vec<(String, String)> {
     env
 }
 
+/// 在指定连接上查询程序环境，查询与命令共用时限和取消信号。
+///
+/// # Errors
+///
+/// 目录不在远端或无法展开配置的搜索路径时返回错误。
+pub(crate) fn session_env(
+    dir: &Path,
+    session: &remote::Session,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+) -> std::io::Result<Vec<(String, String)>> {
+    let at = winc_backend::locate(dir).ok_or(std::io::ErrorKind::InvalidInput)?;
+    let windows = session.host().is_windows();
+    let configured = remote::env(&at.target);
+    let expands = |name: &str, value: &str| {
+        (name == "PATH" || windows && name.eq_ignore_ascii_case("PATH"))
+            && value.contains(remote::PATH_REFERENCE)
+    };
+    let needs_expand = configured.iter().any(|(name, value)| expands(name, value));
+    let login = !windows;
+    let base = if login || needs_expand {
+        session
+            .search_path(|| {
+                let exec = if windows {
+                    Exec::this_server().arg("env")
+                } else {
+                    Exec::new("sh")
+                        .arg("-c")
+                        .arg(ASK)
+                        .arg(environment::print_script())
+                        .env(RESOLVING, "1")
+                };
+                let root = winc_backend::virtual_path(&at.target, b"/");
+                let cwd = if windows { dir } else { &root };
+                let until = deadline.min(Instant::now() + TIMEOUT);
+                let mut running = session
+                    .spawn(cwd, exec.limit(1 << 20), until, cancelled)
+                    .ok()?;
+                let mut bytes = Vec::new();
+                let mut buf = [0; 8192];
+                loop {
+                    let len = running.read_cancellable(&mut buf, cancelled).ok()?;
+                    if len == 0 {
+                        break;
+                    }
+                    bytes.extend_from_slice(&buf[..len]);
+                }
+                if running.code() != Some(Some(0)) {
+                    return None;
+                }
+                let path = if windows {
+                    let output = String::from_utf8(bytes).ok()?;
+                    output
+                        .lines()
+                        .filter_map(|line| line.split_once('='))
+                        .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))?
+                        .1
+                        .to_owned()
+                } else {
+                    let vars = environment::parse_text(&bytes)?;
+                    path_of(&vars)?
+                };
+                (!path.is_empty()).then_some(path)
+            })
+            .map(str::to_owned)
+    } else {
+        None
+    };
+    if needs_expand && base.is_none() {
+        return Err(std::io::Error::other(winc_i18n::t!(
+            "editor-remote-path-unavailable"
+        )));
+    }
+    let mut env = Vec::new();
+    if login && let Some(path) = &base {
+        env.push(("PATH".to_owned(), path.clone()));
+    }
+    for (name, value) in configured {
+        if expands(&name, &value) {
+            if let Some(path) = &base {
+                env.push((name, value.replace(remote::PATH_REFERENCE, path)));
+            }
+        } else {
+            env.push((name, value));
+        }
+    }
+    Ok(env)
+}
+
 /// 返回在 `dir` 所在的远端主机上查找用户的工具所用的 `PATH`，即 [`tool_env`] 最终设置的
 /// `PATH`，不设置时返回 `None`，沿用服务进程的。
 pub fn search_path(dir: &Path) -> Option<String> {
