@@ -307,7 +307,7 @@ fn write_checked(
     bounded: Option<(&Path, bool)>,
     write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> io::Result<(Metadata, Option<PathBuf>)> {
-    with_save_options(bom, in_memory, private, expected, |options| {
+    with_save_options(path, bom, in_memory, private, expected, |options| {
         if let Some((root, allow_git)) = bounded {
             winc_backend::fs::save_bounded(path, root, allow_git, options, write)
                 .map(|metadata| (metadata, None))
@@ -318,6 +318,9 @@ fn write_checked(
 }
 
 fn with_save_options<T>(
+    // 本函数不再按路径判断 WSL 原地写入（dev 已把 WSL 保存桥迁往 winc-server），参数仅为兼容
+    // `stage_text_copy` 等 PR 侧调用点保留。
+    _path: &Path,
     bom: bool,
     in_memory: bool,
     private: bool,
