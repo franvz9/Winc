@@ -6,7 +6,6 @@
 //! 线条图标和符号名；下级展开、收起的动画也与文件树相同。光标所在（或键盘选中）的符号铺选中的
 //! 底色。可点击的位置在绘制时记入 `OutlineState::hits`。
 
-use std::borrow::Cow;
 use std::f32::consts::FRAC_PI_2;
 
 use winc_editor::symbols::SymbolKind;
@@ -221,14 +220,8 @@ fn draw_rows(
             right = x - 8.0;
         }
         let room = (right - label_x).max(0.0);
-        // Markdown 标题照原文写出 `#`，一眼看出级别。
-        let marks = "#".repeat(usize::from(symbol.heading));
-        let label = if marks.is_empty() {
-            Cow::Borrowed(symbol.name.as_str())
-        } else {
-            Cow::Owned(format!("{marks} {}", symbol.name))
-        };
-        let name = ellipsize(frame, &label, app.fonts.ui, room);
+        // Markdown 标题直接写标题文本：层级由缩进表达，不再照原文带出 `#`。
+        let name = ellipsize(frame, symbol.name.as_str(), app.fonts.ui, room);
         ui_text(frame, app, label_x, row, &name, p.text, clip);
         hits.push((band, OutlineTarget::Row(i)));
     }
