@@ -150,7 +150,7 @@ impl App {
         match crate::system::wsl_distributions() {
             [] => {}
             [only] => self.browse_wsl_distro(only.clone()),
-            _ => self.open_name_list(|picker| picker.wsl_distros = true),
+            _ => self.open_name_list(|picker| picker.mode = PickerMode::WslDistros),
         }
     }
 
