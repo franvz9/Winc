@@ -207,9 +207,16 @@ fn draw_rows(
             hits.push((arrow, OutlineTarget::Arrow(i)));
         }
         let (glyph, color) = symbol_look(p, symbol.kind);
-        icons::symbol(frame, (x + 14.0 + 1.5, cy - 7.5), glyph, color, clip);
+        // 标题（Markdown 标题与 PDF 书签）不画符号图标：层级已由缩进表达，名字直接从图标槽开始，
+        // 与有箭头的行仍对齐。
+        if symbol.kind != SymbolKind::Heading {
+            icons::symbol(frame, (x + 14.0 + 1.5, cy - 7.5), glyph, color, clip);
+        }
 
-        let label_x = row.x + LABEL + symbol.depth as f32 * TREE_INDENT;
+        let label_x = match symbol.kind {
+            SymbolKind::Heading => x + 15.5,
+            _ => row.x + LABEL + symbol.depth as f32 * TREE_INDENT,
+        };
         let mut right = row.right() - 12.0;
         // PDF 的书签在行尾用小一号的次要色写出页码（从 1 起），名字让出这一段。
         if pages && symbol.line != usize::MAX {
